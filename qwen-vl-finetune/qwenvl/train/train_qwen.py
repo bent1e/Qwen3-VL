@@ -40,6 +40,7 @@ from qwenvl.train.argument import (
     TrainingArguments,
 )
 from transformers import AutoProcessor, Trainer
+from qwenvl.train.custom_trainer import CustomQwenVLTrainer  # 导入自定义Trainer
 
 local_rank = None
 
@@ -184,8 +185,15 @@ def train(attn_implementation="flash_attention_2"):
             model.model.print_trainable_parameters()
     
     data_module = make_supervised_data_module(processor, data_args=data_args)
-    trainer = Trainer(
-        model=model, processing_class=tokenizer, args=training_args, **data_module
+    
+    # 使用自定义的Trainer
+    trainer = CustomQwenVLTrainer(
+        model=model, 
+        processing_class=tokenizer, 
+        args=training_args, 
+        **data_module,
+        attention_loss_weight=getattr(training_args, 'attention_loss_weight', 0.1),
+        attention_layer_idx=getattr(training_args, 'attention_layer_idx', 14),  # 第15层
     )
 
     if list(pathlib.Path(training_args.output_dir).glob("checkpoint-*")):

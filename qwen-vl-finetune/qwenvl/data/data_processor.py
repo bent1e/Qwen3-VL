@@ -238,6 +238,25 @@ def preprocess_qwen_visual(
 
     full_result["labels"] = labels
     full_result["input_ids"] = input_ids
+    
+    # 如果源数据包含bbox坐标，将其添加到结果中
+    if "bbox_coords" in source:
+        # 将bbox坐标转换为tensor
+        bbox_coords = source["bbox_coords"]
+        # 确保bbox_coords是numpy数组或列表格式
+        if not isinstance(bbox_coords, (list, np.ndarray)):
+            bbox_coords = [bbox_coords]
+        # 转换为tensor并添加到结果中
+        bbox_tensor = torch.tensor(bbox_coords, dtype=torch.float32)
+        # 如果bbox数量不足，用-100填充
+        max_bboxes = 10  # 假设最大bbox数量
+        if bbox_tensor.size(0) < max_bboxes:
+            padding = torch.full((max_bboxes - bbox_tensor.size(0), 4), -100, dtype=torch.float32)
+            bbox_tensor = torch.cat([bbox_tensor, padding], dim=0)
+        elif bbox_tensor.size(0) > max_bboxes:
+            bbox_tensor = bbox_tensor[:max_bboxes]
+        full_result["bbox_coords"] = bbox_tensor.unsqueeze(0)  # 添加batch维度
+    
     return full_result
 
 
@@ -560,6 +579,23 @@ class DataCollatorForSupervisedDataset(object):
             labels=labels,
             attention_mask=input_ids.ne(self.tokenizer.pad_token_id),
         )
+        
+        # 处理bbox_coords
+        bbox_coords_list = [
+            instance["bbox_coords"].squeeze(0)  # 去除batch维度
+            for instance in instances
+            if "bbox_coords" in instance
+        ]
+        if len(bbox_coords_list) > 0:
+            # 假设所有样本都有bbox_coords（如果没有则使用全-100的tensor）
+            bbox_coords_batch = torch.stack(bbox_coords_list, dim=0)
+            batch["bbox_coords"] = bbox_coords_batch
+        else:
+            # 如果没有bbox数据，创建一个占位符（全-100）
+            batch_size = len(instances)
+            max_bboxes = 10  # 与预处理中的一致
+            batch["bbox_coords"] = torch.full((batch_size, max_bboxes, 4), -100, dtype=torch.float32)
+        
         images = list(
             instance["pixel_values"]
             for instance in instances
@@ -634,6 +670,23 @@ class FlattenedDataCollatorForSupervisedDataset(DataCollatorForSupervisedDataset
             attention_mask=cumsum_seq_lens,
             position_ids=position_ids,
         )
+        
+        # 处理bbox_coords
+        bbox_coords_list = [
+            instance["bbox_coords"].squeeze(0)  # 去除batch维度
+            for instance in instances
+            if "bbox_coords" in instance
+        ]
+        if len(bbox_coords_list) > 0:
+            # 假设所有样本都有bbox_coords（如果没有则使用全-100的tensor）
+            bbox_coords_batch = torch.stack(bbox_coords_list, dim=0)
+            batch["bbox_coords"] = bbox_coords_batch
+        else:
+            # 如果没有bbox数据，创建一个占位符（全-100）
+            batch_size = len(instances)
+            max_bboxes = 10  # 与预处理中的一致
+            batch["bbox_coords"] = torch.full((batch_size, max_bboxes, 4), -100, dtype=torch.float32)
+        
         images = list(
             instance["pixel_values"]
             for instance in instances
